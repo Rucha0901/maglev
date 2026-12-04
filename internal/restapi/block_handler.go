@@ -204,21 +204,20 @@ func (api *RestAPI) getReferences(ctx context.Context, agencyID string, block []
 	}
 
 	routesArr, err := api.GtfsManager.GtfsDB.Queries.GetRoutesForStops(ctx, stopIDsArr)
-
 	if err != nil {
 		return models.ReferencesModel{}, err
 	}
 	routeSet := make(map[string]struct{})
 	routes := make([]models.Route, 0)
 	for _, route := range routesArr {
-		routeID := utils.FormCombinedID(agencyID, route.ID)
+		routeID := utils.FormCombinedID(route.AgencyID, route.ID)
 		if _, exists := routeSet[routeID]; exists {
 			continue
 		}
 		routeSet[routeID] = struct{}{}
 		routes = append(routes, models.Route{
 			ID:          routeID,
-			AgencyID:    agencyID,
+			AgencyID:    route.AgencyID,
 			ShortName:   nulls.StringOrEmpty(route.ShortName),
 			LongName:    nulls.StringOrEmpty(route.LongName),
 			Description: nulls.StringOrEmpty(route.Desc),
@@ -277,6 +276,9 @@ func (api *RestAPI) getReferences(ctx context.Context, agencyID string, block []
 	references.Routes = routes
 	references.Stops = stops
 	references.Trips = trips
+	for _, route := range routes {
+		api.appendRouteAgencyReference(ctx, references, route.AgencyID, agencyID)
+	}
 	return *references, nil
 }
 

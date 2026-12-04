@@ -382,3 +382,48 @@ func TestBlockHandlerCrossAgencyBlock(t *testing.T) {
 		})
 	}
 }
+
+func TestBlockHandlerCrossAgencySharedStopReferences(t *testing.T) {
+	files := map[string]string{
+		"agency.txt": "agency_id,agency_name,agency_url,agency_timezone\n" +
+			"A1,Agency One,http://agency1.com,America/Los_Angeles\n" +
+			"A2,Agency Two,http://agency2.com,America/Los_Angeles\n",
+		"routes.txt": "route_id,agency_id,route_short_name,route_long_name,route_type\n" +
+			"r1,A1,1,Route One,3\n" +
+			"r2,A2,2,Route Two,3\n",
+		"calendar.txt": "service_id,monday,tuesday,wednesday,thursday,friday,saturday,sunday,start_date,end_date\n" +
+			"svc1,1,1,1,1,1,1,1,20240101,20991231\n",
+		"stops.txt": "stop_id,stop_name,stop_lat,stop_lon\n" +
+			"s1,Shared Stop,37.7749,-122.4194\n" +
+			"s2,Second Stop,37.7759,-122.4184\n",
+		"trips.txt": "route_id,service_id,trip_id,trip_headsign,direction_id,block_id\n" +
+			"r1,svc1,t1,A1 Headsign,0,b1\n" +
+			"r2,svc1,t2,A2 Headsign,0,b2\n",
+		"stop_times.txt": "trip_id,arrival_time,departure_time,stop_id,stop_sequence\n" +
+			"t1,08:00:00,08:00:00,s1,1\n" +
+			"t1,08:10:00,08:10:00,s2,2\n" +
+			"t2,09:00:00,09:00:00,s1,1\n" +
+			"t2,09:10:00,09:10:00,s2,2\n",
+	}
+
+	api := createTestApiWithGTFSFixture(t, clock.RealClock{}, "block-cross-agency-shared-stop.zip", files)
+	defer api.Shutdown()
+
+	resp, model := callAPIHandler[BlockEntryResponse](t, api, blockURL("A1_b1"))
+	require.Equal(t, http.StatusOK, resp.StatusCode)
+
+	routeAgenciesByID := make(map[string]string, len(model.Data.References.Routes))
+	for _, r := range model.Data.References.Routes {
+		routeAgenciesByID[r.ID] = r.AgencyID
+	}
+	assert.Equal(t, map[string]string{
+		"A1_r1": "A1",
+		"A2_r2": "A2",
+	}, routeAgenciesByID)
+
+	agencyIDs := make([]string, 0, len(model.Data.References.Agencies))
+	for _, a := range model.Data.References.Agencies {
+		agencyIDs = append(agencyIDs, a.ID)
+	}
+	assert.ElementsMatch(t, []string{"A1", "A2"}, agencyIDs)
+}
